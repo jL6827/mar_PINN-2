@@ -1,36 +1,103 @@
-train.py
-├── config.py → 定义 ModelConfig（Ro、omega_0、scaler 等）
-├── data_loader.py → load_csv_data() 加载数据 + scaler
-├── physics_model.py → EnhancedPhysicsInformedThermocline 模型类
-│   ├── base_flow_predictor
-│   ├── dynamic_z0_net
-│   ├── theta_net / eta_net
-│   ├── compute_approximate_velocity()
-│   └── get_all_parameters()
-├── compute_approximate_velocity.py
-│   └── compute_velocity(model, x, y, z, t)
-│       └── 调用 model.compute_approximate_velocity()
-├── compute_physics_residual.py
-│   └── compute_residuals(model, x, y, z, t)
-│       └── 使用 model.compute_approximate_velocity() + autograd
-├── physics_residual.py
-│   └── geometric_constraint(g1, g2, Z0, x, y)
-├── losses.py
-│   ├── direction_loss()
-│   ├── value_loss()
-│   └── activation_loss(theta, eta)
-├── utils.py
-│   ├── get_device()
-│   ├── prepare_inputs()
-│   ├── rescale_to_physical_units()
-│   └── LossManager（多项损失加权管理）
-├── save_utils.py
-│   ├── save_model()
-│   ├── save_predictions()
-│   ├── save_statistics()
-│   ├── save_visual_report()
-│   ├── save_loss_history()
-│   ├── save_tensor_statistics()
-│   ├── save_model_parameters()
-│   ├── validate_residual_consistency()
-│   └── save_direction_consistency()
+项目结构（脚本已按功能分类）
+================================
+
+core/                      核心库（被脚本导入；也可直接运行自检）
+├── config.py                     全局配置（Ro/omega_0/scaler/b0_mode/网络尺寸等）
+├── physics_model.py              PINN 主模型：SIREN 主干 + θ/η + B0/B1 头 + 物理残差
+├── physics_residual.py           几何约束（g 与 ∇Z0 一致性）
+├── compute_physics_residual.py   残差包装（compute_residuals）
+├── compute_approximate_velocity.py  近似速度包装（compute_velocity）
+├── losses.py                     数据/方向/激活损失（含 weight_mode、tail_alpha）
+├── data_loader.py                数据加载与标准化
+├── scaler_manager.py             归一化管理器
+├── save_utils.py                 预测/物理场/诊断结果保存
+├── utils.py                      设备选择、输入准备、LossManager
+├── siren.py                      SIREN 层
+├── base_flow.py / z0_net.py / correction_net.py   网络组件
+└── plot_utils.py                 绘图通用工具
+
+scripts/                   可执行入口（在项目根目录运行）
+├── data_prep/
+│   ├── download_raw_years.py         逐年下载 Copernicus 原始数据（marine_env）
+│   ├── extract_thermocline_b2.py     温跃层定位 + 100 段聚合（B2 方案，marine_env）
+│   ├── reverse_legacy_thermocline.py 从原始剖面提取温跃层并生成训练数据（marine_env）
+│   ├── extract_thermocline_b3.py    B3 光滑温跃层提取与数据聚合
+│   ├── export_raw_nc_to_xlsx.py      原始 NetCDF -> XLSX 矩阵导出
+│   ├── prepare_year_data.py          段级数据 -> 训练/测试集（80/20，格式同 data/2023）
+│   ├── prepare_time_split.py         按日期先后进行 80/20 时间切分
+│   └── prepare_crossyear.py          2022–2024 训练、2025 测试数据准备
+├── training/
+│   ├── train.py                      单年训练（策略可配置）
+│   ├── train_all_years.py            按年份批量训练（沿用 exp_15 策略）
+│   ├── train_all_data.py             合并全部年份训练单个全量模型
+│   ├── train_seasonal_crossyear.py   2022–2024 训练、2025 测试的季节时间策略
+│   └── run_train_env.py              UTF-8 训练入口包装
+├── analysis/
+│   ├── analyze_uv_tail.py            拖尾/精度指标（斜率、std 比、tail_score）
+│   ├── analyze_physics_consistency.py  微分方程一致性（逐项残差、相对失衡度、R²）
+│   ├── analyze_vertical_velocity.py  dw/dz 真实-预测差分与散点图
+│   ├── summarize_physics_validation.py 精度-物理一致性汇总表
+│   ├── evaluate.py / predict.py      评估与推理
+│   ├── predict_full.py              对全量 21,400 行数据生成 PINN 预测
+│   ├── summarize_legacy_years.py     汇总 legacy 逐年 R²/MAE/物理失衡/参数
+│   ├── summarize_crossyear_months.py 2025 年逐月指标与异常幅度
+│   ├── refine_crossyear_boundaries.py 2025 年 7 天滚动/10 天边界分析
+│   └── export_metrics.py / export_physics_params.py / export_geometry_stats.py / export_vertical_velocity.py
+└── plots/
+    ├── plot_uv_compare.py            散点/误差对比图
+    ├── plot_tail_comparison.py       多版本拖尾对比
+    ├── plot_B0_B1_fields.py          B0/B1 空间场图
+    ├── plot_loss_curve.py / plot_loss_curve_exp9_groups.py   损失曲线
+    ├── plot_legacy_reconstruction.py  legacy 2023 逆向数据对比散点图
+    ├── plot_b3_thermocline.py         B3 光滑温跃层多风格图
+    ├── plot_b3_multiyear.py           B3 跨年温跃层对比图
+    ├── plot_field_alternatives.py     多风格速度场备选图
+    ├── plot_field_multiyear.py        跨年速度场对比图
+    ├── plot_field_alternatives.py      多风格速度场图（默认自动选择3个较好日期）
+    ├── make_b3_contact_sheet.py      B3 图汇总联系表
+    └── plot_crossyear_months.py      2025 年逐月散点、指标和场图
+    ├── plot_thermocline_surface.py   温跃层曲面
+    └── plot_gdot_nhat.py             g·∇Z0 分布
+
+docs/                      说明文档
+├── exp11_to_exp15_report.md  exp_11 → exp_15 改动/命令/参数含义/指标
+├── B2_multiyear_pipeline_report.md  2022–2025 逐年数据管线与训练结果
+├── reverse_legacy_2022_2025_report.md  legacy 数据重算、训练与预测报告
+├── thermocline_input_data_guide.md  从原始数据到最终温跃层入参的通俗说明
+├── B3_smooth_thermocline_report.md  B3 光滑温跃层、四年训练和场图报告
+├── time_split_training_report.md    2022–2025 时间切分训练与预测报告
+├── crossyear_2022_2024_to_2025_report.md  2022–2024 训练、2025 逐月预测报告
+├── seasonal_time_training_strategy.md     时间正余弦输入的新训练策略报告
+├── extended_seasonal_training_report.md     2019–2024 扩充训练、2025 评估与 R² 限制说明
+├── r2_improvement_strategy_report.md     固定结构下的 R² 提升策略、集成与微调报告
+└── front_calibration_condition_report.md   2025 前段校准与合并训练条件报告
+
+data/                      数据
+├── processed_data_mean_{train,test}.csv   原 2023 数据（当前位于 data 根目录）
+├── B2/
+│   ├── raw/<year>_0_150.nc    原始再分析（0–150 m）
+│   ├── segments.csv           100 段划分定义（跨年共用）
+│   └── <year>/processed_data_mean{,_train,_test}.csv   段级/训练/测试
+├── xlsx/
+│   └── raw/<year>_raw_0_150.xlsx  原始 NetCDF 的 XLSX 形式
+├── B3/
+│   └── <year>/processed_data_mean{,_train,_test}.csv  B3 光滑温跃层数据与切分
+├── B3_time/
+│   ├── <year>/processed_data_mean{,_train,_test}.csv  按时间 80/20 切分数据
+│   └── all/processed_data_mean{,_train,_test}.csv     全量合并数据
+├── B3_crossyear/
+│   ├── processed_data_mean_train.csv  2022–2024 完整季节训练
+│   └── processed_data_mean_test.csv   2025 年 3–9 月测试
+│   └── all/processed_data_mean{,_train,_test}.csv     全量合并数据
+└── legacy/
+    ├── calibration_2023.json  2023 温跃层数据尺度校准
+    ├── legacy_reverse_summary.csv  年度温跃层提取诊断汇总
+    └── <year>/processed_data_mean{,_train,_test}.csv   重算与切分数据
+
+outputs/                   训练输出
+├── 2023/exp_*               历史实验
+├── B2/<year>/exp_15/        B2 逐年结果（模型、预测、物理场、诊断、图）
+├── legacy/<year>/exp_15/    legacy-compatible 数据的逐年训练/预测结果
+├── B3/<year>/exp_15/        B3 光滑温跃层数据的逐年训练/预测结果
+├── B3_time/                 时间切分年度模型与全量模型输出
+└── B3_crossyear/2025/exp_15/  2022–2024 训练、2025 预测模型与输出

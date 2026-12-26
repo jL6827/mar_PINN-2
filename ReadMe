@@ -23,28 +23,34 @@
 - **深度相关修正网络**：`correction_net.py` 对不同深度区域进行校正。
 - **物理约束**：通过 `physics_residual.py` / `compute_physics_residual.py` 计算残差项，训练时纳入损失（见 `losses.py`）。
 - **工具与导出**：保存、缩放与参数导出（`save_utils.py`, `scaler_manager.py`, `export_physics_params.py`）。
+- **B0/B1 偏移项可配置**：`physics_model.py` 中 B0/B1 仅依赖 (x, y)，支持 `field`（SIREN 空间场）/ `affine`（一次函数）/ `const`（常数）三种参数化。
+- **散点"拖尾"诊断与修复**：`analyze_uv_tail.py` 定量评估预测幅度收缩，`plot_tail_comparison.py` 生成基线与改进的对比图，`plot_B0_B1_fields.py` 绘制偏移场。
+- **微分方程一致性验证**：`analyze_physics_consistency.py` 输出动量/连续性残差的逐项 RMS 与**相对失衡度**（残差 ÷ Σ|方程各项|），并用 R² 排除"压幅退化解"；`summarize_physics_validation.py` 生成精度-物理一致性总表。
 
 ## 仓库结构
 
 下表是核心文件的功能概览（以仓库根目录为准）：
 
-| 文件 | 说明 |
+| 目录 / 文件 | 说明 |
 |------|------|
-| `train.py` | 训练入口与训练循环 |
-| `evaluate.py` | 评估脚本（如有） |
-| `predict.py` | 推理/预测脚本（如有） |
-| `physics_model.py` | PINN 主模型组装 |
-| `physics_residual.py` / `compute_physics_residual.py` | 物理残差计算 |
-| `base_flow.py` | 基础速度场预测 |
-| `z0_net.py` | 温跃层深度（z0）预测网络 |
-| `correction_net.py` | 深度相关修正网络 |
-| `losses.py` | 损失函数（含方向性/能量等约束） |
-| `data_loader.py` | 数据加载逻辑 |
-| `config.py` | 超参数/路径等配置 |
-| `plot_*.py` | 绘图与可视化脚本（如 loss 曲线、对比图等） |
+| `core/` | **核心库**（被脚本导入，可直接 `python core/xxx.py` 自检） |
+| `core/physics_model.py` | PINN 主模型（SIREN 主干 + B0/B1 头 + 物理残差） |
+| `core/physics_residual.py`、`core/compute_physics_residual.py` | 物理残差与几何约束 |
+| `core/losses.py` | 损失函数（数据/方向/物理/连续性/几何/激活） |
+| `core/data_loader.py`、`core/scaler_manager.py` | 数据加载与归一化 |
+| `core/save_utils.py` | 预测/物理场/诊断结果保存 |
+| `core/config.py`、`core/utils.py` | 配置与通用工具 |
+| `core/siren.py`、`core/z0_net.py`、`core/base_flow.py`、`core/correction_net.py` | 网络组件 |
+| `scripts/data_prep/` | 数据准备：`download_raw_years.py`、`extract_thermocline_b2.py`、`reverse_legacy_thermocline.py`、`export_raw_nc_to_xlsx.py`、`prepare_year_data.py` |
+| `scripts/training/` | 训练：`train.py`（单年）、`train_all_years.py`（按年份批量） |
+| `scripts/analysis/` | 评估与导出：`analyze_uv_tail.py`、`analyze_physics_consistency.py`、`summarize_physics_validation.py`、`evaluate.py`、`predict.py`、`export_*.py` |
+| `scripts/plots/` | 绘图：`plot_uv_compare.py`、`plot_tail_comparison.py`、`plot_B0_B1_fields.py`、`plot_loss_curve*.py`、`plot_thermocline_surface.py`、`plot_gdot_nhat.py` |
+| `docs/` | 报告：`exp11_to_exp15_report.md`、`B2_multiyear_pipeline_report.md` |
+| `data/`、`data/B2/` | 数据目录（原 2023 数据与新 B2 逐年数据） |
+| `outputs/`、`outputs/B2/` | 训练输出（`<year>/exp_*` 结构） |
 | `requirements.txt` | Python 依赖 |
-| `data/` | 数据目录 |
-| `outputs/` | 训练输出（模型、日志、图等） |
+
+> 脚本已按功能分类：`core/` 为被导入的库；`scripts/<分类>/` 为可执行入口。入口脚本会自动把项目根目录加入 `sys.path`，因此在**项目根目录**下用 `python scripts/<分类>/<脚本>.py ...` 运行即可（数据/输出路径习惯保持不变）。
 
 ## 环境与安装
 
@@ -60,19 +66,32 @@ pip install -r requirements.txt
 
 > 如果你使用 Conda，也可以创建 conda 环境后再安装依赖。
 
+当前 `E:\envs\Anaconda3\envs\mar_PINN-2` 环境已安装并验证：
+
+- `xarray 2026.7.0`
+- `netCDF4 1.7.4`
+- `xlsxwriter 3.2.9`
+
+验证命令：
+
+```powershell
+& 'E:\envs\Anaconda3\envs\mar_PINN-2\python.exe' -c "import xarray as xr, netCDF4; ds=xr.open_dataset(r'data\B2\raw\2023_0_150.nc'); print(xr.__version__, netCDF4.__version__, dict(ds.sizes)); ds.close()"
+```
+
+
 ## 快速开始
 
 最小可运行流程通常是直接训练：
 
 ```bash
-python train.py
+python scripts/training/train.py
 ```
 
 如果仓库提供了推理与评估脚本，可按需运行：
 
 ```bash
-python evaluate.py
-python predict.py
+python scripts/analysis/evaluate.py
+python scripts/analysis/predict.py
 ```
 
 ## 训练与评估
@@ -80,19 +99,212 @@ python predict.py
 - 训练配置一般集中在 `config.py`（例如学习率、batch size、数据路径、损失权重等）。
 - 训练过程中会计算 PINN 的多项损失（数据拟合 + 物理残差 + 方向性/能量等项）。
 
+### 训练策略可配置项（`train.py`）
+
+默认值与历史行为完全一致（向后兼容），可按需覆盖：
+
+| 参数 | 默认 | 说明 |
+|------|------|------|
+| `--epochs` / `--seed` | 6000 / None | 训练轮数与随机种子 |
+| `--loss-mode {baseline,uniform,tail}` | baseline | 数值损失加权策略（baseline 为原来的"小速度 0.9 / 大速度 0.1"） |
+| `--tail-alpha` | 1.0 | `tail` 模式强度：`w = 1 + alpha·\|speed\|/mean(\|speed\|)` |
+| `--data-weight/--dir-weight/--phys-weight/--cont-weight/--geo-weight/--act-weight` | 5/5/3/1/0.2/5 | 各损失项权重 |
+| `--static-weights` | off | 关闭 epoch≥3000 后 phys/dir/geo 权重自动升高的调度 |
+| `--b0-mode {field,affine,const}` | field | B0/B1 参数化方式 |
+| `--omega0` / `--width` / `--layers` | 30 / 128 / 3 | SIREN 频率、主干宽度与层数 |
+| `--lr` / `--ro-lr` / `--lr-decay {none,cosine}` | 1e-4 / 5e-4 / none | 学习率与调度 |
+
+### 复现推荐配置（消除散点拖尾，`outputs/exp_12`）
+
+```powershell
+& 'E:\envs\Anaconda3\envs\mar_PINN-2\python.exe' train.py `
+  --train data\processed_data_mean_train.csv --test data\processed_data_mean_test.csv `
+  --output outputs\exp_12 --log-loss --device cuda:0 `
+  --epochs 12000 --seed 42 --loss-mode tail --tail-alpha 0.7 --b0-mode field `
+  --data-weight 600 --dir-weight 1 --phys-weight 1 --cont-weight 0.5 --geo-weight 0.2 --act-weight 1 `
+  --static-weights --omega0 30 --width 128 --layers 3 --lr-decay cosine
+```
+
+该配置相对基线（`outputs/exp_11`）在测试集上：矢量 MAE 0.0175 → **0.0073**、R²(u,v) 0.663/0.473 → **0.946/0.924**、回归斜率 0.752/0.531 → **0.898/0.878**（拖尾评分 1.079 → **0.390**）。
+完整的诊断、迭代方案与取舍分析见主报告 [`docs/exp11_to_exp15_report.md`](docs/exp11_to_exp15_report.md)。
+
+### 复现推荐配置之二（物理一致性优先，`outputs/exp_13`，固定 6000 epoch）
+
+用于**验证微分方程模型理论**：加大物理权重，同时要求 R² ≥ 0.8 以排除"把解压成接近零"的退化解。
+
+```powershell
+& 'E:\envs\Anaconda3\envs\mar_PINN-2\python.exe' train.py `
+  --train data\processed_data_mean_train.csv --test data\processed_data_mean_test.csv `
+  --output outputs\exp_13 --log-loss --device cuda:0 `
+  --epochs 6000 --seed 42 --loss-mode tail --tail-alpha 0.9 --b0-mode field `
+  --data-weight 800 --dir-weight 1 --phys-weight 12 --cont-weight 5 --geo-weight 0.2 --act-weight 1 `
+  --static-weights --omega0 30 --width 128 --layers 3 --lr-decay cosine
+```
+
+对照结果（同一测试集 4280 点）：
+
+| 运行 | 定位 | R²_u | R²_v | 动量相对失衡 u / v | 连续性相对失衡 |
+|---|---|---|---|---|---|
+| `exp_11` | 基线（幅度收缩的退化解） | 0.663 | 0.473 | 0.517 / 0.657 | 0.198 |
+| `exp_12` | 精度优先 | 0.946 | 0.924 | 0.589 / 0.595 | 0.044 |
+| `exp_13` | **物理优先（固定 6000 轮）** | 0.902 | 0.842 | **0.123 / 0.232** | **0.021** |
+
+即：动量权重提高到 12 后，物理一致性约为基线的 3.7 倍、精度优先版的 3.3 倍，R² 仍保持 0.8 以上。各参数的物理含义（动量项、连续性、Rossby 尺度项、几何各向异性项、科氏项、B0/B1 的物理角色）见报告第 6.5 节。
+
+### 复现推荐配置之三（低数据依赖 / 精简参数化，`outputs/exp_14`，固定 6000 epoch）
+
+用于**减少对数据驱动深度学习的依赖**：降低数据权重、把 B0/B1 由 SIREN 空间场（8 834 参数）换成一次函数（6 参数，可直接读出"背景漂移 + 线性切变"）、关闭 θ/η 幅度激励。
+
+```powershell
+& 'E:\envs\Anaconda3\envs\mar_PINN-2\python.exe' train.py `
+  --train data\processed_data_mean_train.csv --test data\processed_data_mean_test.csv `
+  --output outputs\exp_14 --log-loss --device cuda:0 `
+  --epochs 6000 --seed 42 --loss-mode tail --tail-alpha 0.9 --b0-mode affine `
+  --data-weight 600 --dir-weight 1 --phys-weight 12 --cont-weight 5 --geo-weight 0.2 --act-weight 0 `
+  --static-weights --omega0 30 --width 128 --layers 3 --lr-decay cosine --ro-lr 1e-4
+```
+
+| 运行 | 数据权重 | B0/B1 | 网络参数 | R²_u | R²_v | 动量相对失衡 u / v |
+|---|---|---|---|---|---|---|
+| `exp_13`（物理优先） | 800 | field（8 834 参数） | 53 138 | 0.902 | 0.842 | 0.123 / 0.232 |
+| `exp_14`（精简参数化） | **600** | **affine（6 参数）** | **44 310** | 0.859 | 0.769 | 0.206 / 0.468 |
+
+**结论（负结果，见报告第 7 节）**：单纯削减网络参数、降低数据权重，并不能提升物理意义——exp_14 的 R² 与方程满足度**同时变差**。要真正强化物理解释力，应优先解决**参数可辨识性**与**验证设计**：(1) 当前代码里 `self.Ro` 同时被当作"垂向衰减长度"和"多尺度展开小参数"，而残差用的又是另一个固定 `config.Ro`；(2) `Ro`、`f` 在训练中大幅漂移（Ro 0.024 → 0.065，f 0.004 → 0.39），说明它们不是被数据识别的物理常数；(3) `P`、`h1`、`h2` 由网络输出但在残差中被硬置零，属于装饰性自由度；(4) train/test 为同域随机划分，高 R² 只证明插值能力，建议补充留时段/留区域的外推验证。
+
 如果你希望复现实验结果：
 
 1. 确认 `data/` 下的数据是否齐全，路径与 `config.py` 一致。
 2. 运行 `train.py`。
 3. 在 `outputs/` 下查看保存的模型与可视化结果。
 
+### B2 逐年数据管线（2022–2025，逐年可比）
+
+从原始再分析数据重做数据管线并逐年训练（详见 [`docs/B2_multiyear_pipeline_report.md`](docs/B2_multiyear_pipeline_report.md)）：
+
+```powershell
+# 1) 下载原始数据（marine_env）：GLORYS12V1 `my` 产品，22–26°E / 34.5–35.75°N / 0–150 m，每年 3–9 月
+& 'E:\envs\Anaconda3\envs\marine_env\python.exe' download_raw_years.py --years 2022 2023 2024 2025
+# 2) 温跃层定位 + 100 段聚合（共享分段写入 data/B2/segments.csv）
+foreach ($y in 2022,2023,2024,2025) {
+  & 'E:\envs\Anaconda3\envs\marine_env\python.exe' extract_thermocline_b2.py --year $y
+}
+# 3) 切分（80/20，字段与命名同 data/2023）
+foreach ($y in 2022,2023,2024,2025) {
+  & 'E:\envs\Anaconda3\envs\mar_PINN-2\python.exe' prepare_year_data.py --input "data\B2\$y\processed_data_mean.csv" --year $y --out-root data\B2
+}
+# 4) 训练 + 导出 + 物理一致性 + 出图
+& 'E:\envs\Anaconda3\envs\mar_PINN-2\python.exe' train_all_years.py --years 2022 2023 2024 2025 --data-root data\B2 --out-root outputs\B2 --device cuda:0 --post
+```
+
+要点：温跃层 = 0–150 m 完整剖面内 `|dT/dz|` 最大层的中点深度；100 段由有效格点（681 个，四年掩膜一致）确定性 k-means 得到，**跨年共用同一套分段**；段深度取当年该段温跃层深度均值（段内不随时间变化）。每年 100 段 × 214 天 = 21,400 行，与 `data/2023` 同规模。
+
+结果（新数据不覆盖既有目录，输出在 `outputs/B2/<year>/exp_15/`）：
+
+| 年份 | R²_u | R²_v | 矢量 MAE | 动量相对失衡_u | 动量相对失衡_v | 连续性相对失衡 |
+|---|---|---|---|---|---|---|
+| 2022 | 0.906 | 0.872 | 0.0273 | 0.0193 | 0.0225 | 0.0148 |
+| 2023（重算） | 0.872 | 0.871 | 0.0331 | 0.0135 | 0.0139 | 0.0103 |
+| 2024 | 0.837 | 0.879 | 0.0351 | 0.0150 | 0.0178 | 0.0127 |
+| 2025 | 0.871 | 0.901 | 0.0416 | 0.0127 | 0.0117 | 0.0153 |
+
+四年 R² 均 ≥ 0.83，物理相对失衡度 0.010–0.023。2026 年按计划暂缓（MY 覆盖到 2026-06-23，ANFC 到 2026-09-21）。
+
+### Legacy 逆向数据与 2022–2025 逐年训练
+
+原 2023 processed_data_mean.csv 的预处理脚本未保存。本项目现已用 2023 旧文件作参考，从 GLORYS12V1 原始剖面反推出 legacy-compatible 聚合规则，并重算 2022–2025。逆向实现为 scripts/data_prep/reverse_legacy_thermocline.py：以旧文件 100 个段坐标为 anchor，使用“相对表层降温 5.45 °C”的阈值深度，并在 2023 上拟合段级仿射校准。2023 重建与旧文件按 (time, segment_id) 对齐的 RMSE 为：so 0.0152、thetao 0.1081 °C、uo 0.00977 m/s、vo 0.01042 m/s，depth RMSE=0。
+
+~~~powershell
+$env:PYTHONIOENCODING='utf-8'
+
+# 1) 逆向数据（marine_env；不会覆盖 MathSim 原文件）
+& 'E:/envs/Anaconda3/envs/marine_env/python.exe' scripts/data_prep/reverse_legacy_thermocline.py --year 2023
+foreach ($y in 2022,2024,2025) {
+  & 'E:/envs/Anaconda3/envs/marine_env/python.exe' scripts/data_prep/reverse_legacy_thermocline.py --year $y --calibration data/legacy/calibration_2023.json
+}
+
+# 2) 80/20 切分
+foreach ($y in 2022,2023,2024,2025) {
+  & 'E:/envs/Anaconda3/envs/mar_PINN-2/python.exe' scripts/data_prep/prepare_year_data.py --input data/legacy/$y/processed_data_mean.csv --year $y --out-root data/legacy
+}
+
+# 3) 固定 6000 轮训练 + 导出 + 物理一致性 + 出图
+& 'E:/envs/Anaconda3/envs/mar_PINN-2/python.exe' scripts/training/train_all_years.py --years 2022 2023 2024 2025 --data-root data/legacy --out-root outputs/legacy --device cuda:0 --exp exp_15 --post
+~~~
+
+结果（输出在 outputs/legacy/<year>/exp_15/）：
+
+| 年份 | R²_u | R²_v | 矢量 MAE | 动量失衡_u | 动量失衡_v | 连续性失衡 |
+|---|---:|---:|---:|---:|---:|---:|
+| 2022 | 0.922 | 0.942 | 0.00625 | 0.137 | 0.146 | 0.0119 |
+| 2023（重算） | 0.920 | 0.810 | 0.00915 | 0.123 | 0.271 | 0.0182 |
+| 2024 | 0.920 | 0.826 | 0.00803 | 0.124 | 0.117 | 0.0302 |
+| 2025 | 0.890 | 0.928 | 0.00924 | 0.0889 | 0.0740 | 0.0147 |
+
+完整逆向过程、训练命令参数物理意义、2023 对比 RMSE、模型参数和产物清单见 docs/reverse_legacy_2022_2025_report.md。
+
+从原始剖面到最终训练入参的通俗说明见 docs/thermocline_input_data_guide.md。
+
+### B3 光滑温跃层版本
+
+B3 保留 B2 的 100 个空间段，但对逐日温跃层深度增加了稳健去尖峰以及时间、纬度、经度三维高斯平滑。新数据和模型输出分别位于 data/B3/ 与 outputs/B3/，不覆盖 B2。四年模型测试集均达到 R2_u >= 0.90、R2_v >= 0.89。
+
+完整说明见 docs/B3_smooth_thermocline_report.md。主要命令：
+
+~~~powershell
+$env:PYTHONIOENCODING='utf-8'
+& 'E:/envs/Anaconda3/envs/mar_PINN-2/python.exe' scripts/training/train_all_years.py --years 2022 2023 2024 2025 --data-root data/B3 --out-root outputs/B3 --device cuda:0 --exp exp_15 --post
+~~~
+
+温跃层图和速度场图分别位于 data/B3/<year>/fig/ 与 outputs/B3/<year>/exp_15/fig_fields/。每个模型还包含真实-预测速度场左对比图 field_H_truth_vs_pred_speed.png、u/v/speed 分量对比图 field_I_truth_vs_pred_components.png，以及垂直速度梯度的真实/预测散点图 fig/wz_scatter_compare.png、误差直方图 fig/wz_error_hist.png；对应指标为 fig/wz_metrics.txt，逐点数据为 wz_comparison.csv。绘图脚本默认自动选择 3 个效果较好的日期，生成带日期的 field_H/field_I 文件；可用 --num-dates 和 --min-date-gap 调整。快速总览见 outputs/B3/fig/thermocline_contact_sheet.png 与 outputs/B3/fig/field_contact_sheet.png。
+
+### 时间切分训练（2022–2025）
+
+已将随机切分改为严格时间切分：每年前 80% 日期训练、后 20% 日期测试；全量模型使用四个年份训练部分合并训练、测试部分合并测试。结果、限制和复现命令见 docs/time_split_training_report.md。新数据与结果位于 data/B3_time/ 与 outputs/B3_time/，不覆盖随机切分结果。
+
+### 2022–2024 跨年训练，预测 2025 年逐月结果
+
+已完成 2022–2024 年完整季节训练、2025 年 3–9 月逐月预测。8 月最稳定，7 月次之；3–5 月 u 分量、6 月 v 分量和 9 月 v 分量受 2025 年异常影响最大。详见 docs/crossyear_2022_2024_to_2025_report.md，数据与图位于 data/B3_crossyear/ 和 outputs/B3_crossyear/。10 天窗口和 7 天滚动边界结果位于 outputs/B3_crossyear/boundary_refined/。
+
+### 季节时间特征训练策略（2022–2024 训练，2025 测试）
+
+新增网络输入：
+
+~~~text
+t, sin(2*pi*t), cos(2*pi*t), x, y, z
+~~~
+
+其中 t 为从 3 月 1 日起算的归一化年内相位（当前 3–9 月数据约为 0–0.584）。正弦/余弦在模型内部计算，PDE 的时间导数仍可通过 t 自动微分。正式脚本：scripts/training/train_seasonal_crossyear.py；输出目录：outputs/B3_crossyear/2025/exp_seasonal/。该策略改善了 3–9 月 u 分量及 7–9 月预测，但 2025 年 v 分量仍有明显跨年误差。详细结果见 docs/seasonal_time_training_strategy.md。
+
+### 扩充训练集：2019–2024 训练，2025 测试
+
+为解决 2025 跨年 R² 偏低问题，新增下载并处理 2019–2021 年数据，与 2022–2024 合并为 128,400 行训练集；输入仍只使用 `t, sin(2*pi*t), cos(2*pi*t), x, y, z`，不加入温度或盐度，原始 PDE 不变。结果：2025 年 `R²_v` 从原季节策略的 -0.160 提升到 0.067，但 `R²_u` 仍为 -0.082，未达到 R²≈0.6。长训练对照表明瓶颈不是 epoch 不足，而是严格跨年条件下输入信息不足。完整命令、参数物理解释、逐月指标和输出路径见 docs/extended_seasonal_training_report.md，模型与图位于 outputs/B3_crossyear_ext/2025/exp_seasonal_ext_3000/。
+
+### R² 提升策略（固定网络结构和超参）
+
+在不改变 SIREN 结构、B0/B1 结构、损失权重和优化超参的前提下，通过扩充 2019–2021 年数据、近期微调 500 轮、组件级模型集成、40/30 天时间平滑以及只用历史训练集做 `u` 分量月度仿射校准，将 2025 测试结果提升到 `R²_u=0.0818`、`R²_v=0.1717`，MAE 分别为 0.07572、0.06551。该结果仍远低于 0.6，说明剩余瓶颈是严格跨年条件下的同期状态信息不足；累计 6000 轮反而使 u/v 变差。完整迭代、命令和每日输出见 docs/r2_improvement_strategy_report.md，最终预测位于 outputs/B3_crossyear_ext/2025/exp_final_component_ensemble_v3/。
+
+### 2025 前段校准条件试验
+
+已执行“2025 年 3–5 月校准、6–9 月测试”的条件方案。前段仿射校准、前段单独微调、以及 2019–2024 + 2025 前段合并训练均未超过现有组件级 v3 策略。最终 6–9 月测试仍采用 v3 的 `u=0.157`、`v=0.162`。详细对照见 docs/front_calibration_condition_report.md。
+
 ## 输出与可视化
 
 仓库包含多个绘图脚本（`plot_loss_curve.py`, `plot_uv_compare.py`, `plot_thermocline_surface.py` 等）。常见用法：
 
 ```bash
-python plot_loss_curve.py
-python plot_uv_compare.py
+python scripts/plots/plot_loss_curve.py
+python scripts/plots/plot_uv_compare.py
+```
+
+此外，针对本次散点拖尾改进新增：
+
+```bash
+# 量化拖尾/精度（可一次比较多条运行）
+python scripts/analysis/analyze_uv_tail.py --pred outputs/exp_11 outputs/exp_12 --csv outputs/exp_12/iterations_summary.csv
+# 基线 vs 改进对比图（散点拟合线 + 误差-速度曲线）
+python scripts/plots/plot_tail_comparison.py --runs outputs/exp_11 outputs/exp_12 --labels baseline exp_12_final --outdir outputs/exp_12/fig
+# B0/B1 空间偏移场图
+python scripts/plots/plot_B0_B1_fields.py --csv outputs/exp_12/physics_fields.csv --outdir outputs/exp_12
 ```
 
 > 具体输入/输出文件名请以各脚本内部参数或 `config.py` 为准。
@@ -104,6 +316,15 @@ python plot_uv_compare.py
 
 - **Q: 运行时报 CUDA/显存问题怎么办？**
   - A: 可以尝试减小 batch size、降低网络宽度/深度，或在 `utils.py` 中确认设备选择逻辑。
+
+- **Q: 把训练输出重定向到文件时报 `UnicodeEncodeError: 'gbk' codec can't encode character '\u2080'`？**
+  - A: 中文 Windows 控制台默认 GBK 编码，而监控信息含 `Z₀` 等字符。运行前先执行 `$env:PYTHONIOENCODING='utf-8'` 即可。
+
+- **Q: 换了 `--b0-mode`/`--width` 等架构参数后，`export_physics_params.py` 加载模型失败？**
+  - A: 导出脚本会用默认配置重建模型，必须显式传入与训练一致的 `--b0-mode`、`--omega0`、`--width`、`--layers`。
+
+- **Q: 把大部分物理量都交给 SIREN 网络输出，会弱化模型的物理意义吗？**
+  - A: 会弱化"可解释性"，但根源不是参数数量，而是：① `Ro` 与 θ 只以乘积出现，存在尺度/符号冗余，参数不可辨识（实测 Ro 0.024→0.065、f 0.004→0.39 的漂移即证据）；② 本仓库中 `self.Ro` 同时充当垂向衰减长度与展开小参数，而残差使用固定的 `config.Ro`，三者不是同一个量；③ 网络容量可以把残差"吸收"掉，低残差≠物理正确（基线 exp_11 残差最小但 R² 仅 0.66）；④ `P`、`h1`、`h2` 为装饰性输出（残差中被置零）。相反，单纯减少网络参数（exp_14 把 B0/B1 从 8 834 参数降到 6）反而使 R² 与方程满足度同时变差。建议：固定/强约束 Ro 与 f、剥离 Ro 的双重角色、用留时段/留区域外推验证，并始终以"R² + 相对失衡度"双判据报告。详见 `docs/exp11_to_exp15_report.md` 第 3、6 节。
 
 ## 引用与致谢
 

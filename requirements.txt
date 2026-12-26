@@ -9,3 +9,13 @@ matplotlib>=3.4
 seaborn>=0.11
 tqdm>=4.60
 joblib>=1.1
+# NetCDF / data preparation
+xarray==2026.7.0
+netCDF4==1.7.4
+
+# 密度跃层判据（南海数据提取，TEOS-10）
+gsw>=3.6
+
+xlsxwriter==3.2.9
+scipy>=1.10
+Pillow>=9.0

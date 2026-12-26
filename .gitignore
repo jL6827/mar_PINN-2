@@ -1,0 +1,36 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ipynb_checkpoints/
+
+# Environments
+.venv/
+venv/
+env/
+
+# Editors / OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Data and generated artifacts (kept locally / outside Git)
+data/
+outputs/
+logs/
+logs_archive/
+sandbox/
+
+# Large binary/model artifacts
+*.pt
+*.pth
+*.ckpt
+*.nc
+*.npz
+*.npy
+*.mat
+*.h5
+*.hdf5
+*.pkl
+*.log
